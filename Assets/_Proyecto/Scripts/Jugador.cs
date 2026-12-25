@@ -10,16 +10,19 @@ public class Jugador : MonoBehaviour
     [SerializeField] private float jumpSpeed = 6f;         // velocidad con la que despega
     [SerializeField] private float gravity = -9.8f;        // m/s², negativa = hacia abajo
 
+    [Header("Dibujo")]
+    [SerializeField] private Transform visuals;            // NUEVO: arrastrar aquí el hijo Visuals
+
     [Header("Muerte")]
-    [SerializeField] private float rebirthDelay = 5f;      // NUEVO: segundos hasta reaparecer
+    [SerializeField] private float rebirthDelay = 5f;      // segundos hasta reaparecer
 
     [Header("Input Actions")]
     [SerializeField] private InputActionReference move;    // arrastrar aquí Player/Move
     [SerializeField] private InputActionReference jump;    // arrastrar aquí Player/Jump
 
     private CharacterController controller;  // el componente que mueve la cápsula
-    private Life life;                       // NUEVO: el script de vida de este mismo objeto
-    private Vector3 startPosition;           // NUEVO: dónde empezó (para reaparecer ahí)
+    private Life life;                       // el script de vida de este mismo objeto
+    private Vector3 startPosition;           // dónde empezó (para reaparecer ahí)
     private Vector2 rawMovement;             // lo que se pulsa: x = -1 (A), 0 (nada), 1 (D)
     private float verticalSpeed;             // velocidad de subida (+) o de bajada (-)
     private bool mustJump;                   // true = se ha pulsado saltar y está pendiente
@@ -28,8 +31,8 @@ public class Jugador : MonoBehaviour
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
-        life = GetComponent<Life>();               // NUEVO
-        startPosition = transform.position;        // NUEVO: apunto la posición inicial
+        life = GetComponent<Life>();
+        startPosition = transform.position;        // apunto la posición inicial
     }
 
     // ONENABLE: al activarse. Encendemos las acciones y nos apuntamos a sus avisos.
@@ -44,8 +47,7 @@ public class Jugador : MonoBehaviour
 
         jump.action.started += OnJump;       // solo interesa el momento de pulsar
 
-        // NUEVO: me apunto al aviso "se acabó la vida".
-        // Con UnityEvent se usa AddListener, NO += (ese fue el error rojo de la captura).
+        // Me apunto al aviso "se acabó la vida". Con UnityEvent se usa AddListener, no +=.
         life.onLifeDepleted.AddListener(OnPlayerDeath);
     }
 
@@ -61,7 +63,7 @@ public class Jugador : MonoBehaviour
         move.action.Disable();
         jump.action.Disable();
 
-        life.onLifeDepleted.RemoveListener(OnPlayerDeath);   // NUEVO
+        life.onLifeDepleted.RemoveListener(OnPlayerDeath);
     }
 
     // Unity llama a este método cada vez que cambia la acción. Solo guarda el valor.
@@ -76,18 +78,14 @@ public class Jugador : MonoBehaviour
         mustJump = true;
     }
 
-    // NUEVO. La llama Life cuando la vida llega a 0.
+    // La llama Life cuando la vida llega a 0.
     private void OnPlayerDeath()
     {
-        gameObject.SetActive(false);   // desaparece (y deja de moverse y de recibir golpes)
-
-        // Invoke = "llama a este método dentro de X segundos".
-        // nameof(PlayerRebirth) escribe el nombre por mí: si me equivoco, sale en rojo.
-        // (El profesor escribe "PlayerRebirth" entre comillas: funciona, pero no avisa de erratas.)
-        Invoke(nameof(PlayerRebirth), rebirthDelay);
+        gameObject.SetActive(false);                    // desaparece
+        Invoke(nameof(PlayerRebirth), rebirthDelay);    // y vuelve dentro de X segundos
     }
 
-    // NUEVO. Vuelve a la vida en el punto de salida.
+    // Vuelve a la vida en el punto de salida.
     private void PlayerRebirth()
     {
         // Como el objeto está apagado, el CharacterController no estorba: puedo moverlo directamente.
@@ -120,11 +118,24 @@ public class Jugador : MonoBehaviour
         }
         mustJump = false;   // la pulsación se gasta siempre, haya saltado o no
 
-        // 4. Juntamos las dos velocidades: la horizontal (A y D) y la vertical.
+        // 4. NUEVO. Mirar hacia donde camina: damos la vuelta a Visuals con la escala.
+        //    Escala X = -1 es un espejo: el dibujo y el farol pasan al otro lado.
+        //    (No lo giramos 180°: el dibujo quedaría de espaldas a la cámara y la luz no le daría de frente.)
+        if (rawMovement.x > 0f)
+        {
+            visuals.localScale = new Vector3(1f, 1f, 1f);    // mira a la derecha
+        }
+        else if (rawMovement.x < 0f)
+        {
+            visuals.localScale = new Vector3(-1f, 1f, 1f);   // mira a la izquierda
+        }
+        // Si no se pulsa nada (0), no tocamos nada: se queda mirando donde estaba.
+
+        // 5. Juntamos las dos velocidades: la horizontal (A y D) y la vertical.
         Vector3 velocidad = Vector3.right * (rawMovement.x * horizontalSpeed)
                           + Vector3.up * verticalSpeed;
 
-        // 5. Move() pide una DISTANCIA: distancia = velocidad * tiempo del frame.
+        // 6. Move() pide una DISTANCIA: distancia = velocidad * tiempo del frame.
         controller.Move(velocidad * Time.deltaTime);
     }
 }
