@@ -11,7 +11,7 @@ public class Jugador : MonoBehaviour
     [SerializeField] private float gravity = -9.8f;        // m/s², negativa = hacia abajo
 
     [Header("Dibujo")]
-    [SerializeField] private Transform visuals;            // NUEVO: arrastrar aquí el hijo Visuals
+    [SerializeField] private Transform visuals;            // arrastrar aquí el hijo Visuals
 
     [Header("Muerte")]
     [SerializeField] private float rebirthDelay = 5f;      // segundos hasta reaparecer
@@ -22,17 +22,18 @@ public class Jugador : MonoBehaviour
 
     private CharacterController controller;  // el componente que mueve la cápsula
     private Life life;                       // el script de vida de este mismo objeto
-    private Vector3 startPosition;           // dónde empezó (para reaparecer ahí)
+    private Vector3 respawnPosition;         // dónde reaparece
     private Vector2 rawMovement;             // lo que se pulsa: x = -1 (A), 0 (nada), 1 (D)
     private float verticalSpeed;             // velocidad de subida (+) o de bajada (-)
     private bool mustJump;                   // true = se ha pulsado saltar y está pendiente
+    private PlataformaMovil currentPlatform; // NUEVO: la plataforma móvil que pisa (o null)
 
     // AWAKE: una sola vez, al nacer el objeto. Se usa para coger los componentes.
     private void Awake()
     {
         controller = GetComponent<CharacterController>();
         life = GetComponent<Life>();
-        startPosition = transform.position;        // apunto la posición inicial
+        respawnPosition = transform.position;      // al principio, reaparece donde empieza
     }
 
     // ONENABLE: al activarse. Encendemos las acciones y nos apuntamos a sus avisos.
@@ -78,6 +79,12 @@ public class Jugador : MonoBehaviour
         mustJump = true;
     }
 
+    // La llama un Checkpoint al atravesarlo: a partir de ahora reaparece ahí.
+    public void SetCheckpoint(Vector3 position)
+    {
+        respawnPosition = position;
+    }
+
     // La llama Life cuando la vida llega a 0.
     private void OnPlayerDeath()
     {
@@ -85,11 +92,11 @@ public class Jugador : MonoBehaviour
         Invoke(nameof(PlayerRebirth), rebirthDelay);    // y vuelve dentro de X segundos
     }
 
-    // Vuelve a la vida en el punto de salida.
+    // Vuelve a la vida en el último checkpoint (o donde empezó, si no ha pasado ninguno).
     private void PlayerRebirth()
     {
         // Como el objeto está apagado, el CharacterController no estorba: puedo moverlo directamente.
-        transform.position = startPosition;
+        transform.position = respawnPosition;     // el último checkpoint (o la salida)
         verticalSpeed = 0f;            // que no reaparezca cayendo a toda velocidad
         rawMovement = Vector2.zero;    // que no reaparezca andando solo
         mustJump = false;
@@ -118,7 +125,7 @@ public class Jugador : MonoBehaviour
         }
         mustJump = false;   // la pulsación se gasta siempre, haya saltado o no
 
-        // 4. NUEVO. Mirar hacia donde camina: damos la vuelta a Visuals con la escala.
+        // 4. Mirar hacia donde camina: damos la vuelta a Visuals con la escala.
         //    Escala X = -1 es un espejo: el dibujo y el farol pasan al otro lado.
         //    (No lo giramos 180°: el dibujo quedaría de espaldas a la cámara y la luz no le daría de frente.)
         if (rawMovement.x > 0f)
@@ -135,7 +142,26 @@ public class Jugador : MonoBehaviour
         Vector3 velocidad = Vector3.right * (rawMovement.x * horizontalSpeed)
                           + Vector3.up * verticalSpeed;
 
-        // 6. Move() pide una DISTANCIA: distancia = velocidad * tiempo del frame.
-        controller.Move(velocidad * Time.deltaTime);
+        // 6. NUEVO. Si estoy encima de una plataforma móvil, me muevo lo mismo que ella.
+        Vector3 platformMove = Vector3.zero;
+        if (currentPlatform != null)
+        {
+            platformMove = currentPlatform.Delta;
+        }
+        currentPlatform = null;   // la olvido: si sigo encima, Move() me la vuelve a dar
+
+        // 7. Move() pide una DISTANCIA: distancia = velocidad * tiempo del frame (+ lo de la plataforma).
+        controller.Move(velocidad * Time.deltaTime + platformMove);
+    }
+
+    // NUEVO. Unity la llama DURANTE controller.Move(), por cada cosa con la que choca la cápsula.
+    private void OnControllerColliderHit(ControllerColliderHit hit)
+    {
+        // normal.y > 0.5 = lo que he tocado está DEBAJO de mí (lo piso), no es una pared ni un techo.
+        if (hit.normal.y > 0.5f)
+        {
+            // ¿Lo que piso es una plataforma móvil? Si no, GetComponent devuelve null.
+            currentPlatform = hit.collider.GetComponent<PlataformaMovil>();
+        }
     }
 }

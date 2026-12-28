@@ -59,7 +59,21 @@ public class Life : MonoBehaviour
         }
     }
 
-    // Devuelve la vida al máximo. La usaremos al reaparecer (parte 3).
+    // NUEVO. Muerte inmediata (caer al vacío, pinchos mortales...).
+    public void Kill()
+    {
+        if (currentLife <= 0f)
+        {
+            return;   // ya estaba muerto: no lo matamos dos veces
+        }
+
+        float oldLife = currentLife;
+        currentLife = 0f;
+        onLifeChanged.Invoke(oldLife, currentLife, startingLife);
+        onLifeDepleted.Invoke();
+    }
+
+    // Devuelve la vida al máximo. La usa el Jugador al reaparecer.
     public void Restart()
     {
         currentLife = startingLife;
