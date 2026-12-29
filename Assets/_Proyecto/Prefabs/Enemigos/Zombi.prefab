@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 2720434103047538953}
   - component: {fileID: 8989178471266580917}
   - component: {fileID: 4679101798467977950}
+  - component: {fileID: -2871937304016353961}
   m_Layer: 7
   m_Name: Zombi
   m_TagString: Untagged
@@ -150,10 +151,10 @@ MonoBehaviour:
   onLifeDepleted:
     m_PersistentCalls:
       m_Calls:
-      - m_Target: {fileID: 475098347566419952}
-        m_TargetAssemblyTypeName: UnityEngine.GameObject, UnityEngine
-        m_MethodName: SetActive
-        m_Mode: 6
+      - m_Target: {fileID: -2871937304016353961}
+        m_TargetAssemblyTypeName: ParpadeoDano, Assembly-CSharp
+        m_MethodName: DieAfterFlash
+        m_Mode: 1
         m_Arguments:
           m_ObjectArgument: {fileID: 0}
           m_ObjectArgumentAssemblyTypeName: UnityEngine.Object, UnityEngine
@@ -165,6 +166,21 @@ MonoBehaviour:
   onLifeChanged:
     m_PersistentCalls:
       m_Calls: []
+--- !u!114 &-2871937304016353961
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 475098347566419952}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 206322f0942382a459c84c4eec938caf, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::ParpadeoDano
+  spriteRenderer: {fileID: 6564827726328068810}
+  flashColor: {r: 1, g: 0, b: 0, a: 1}
+  flashDuration: 0.15
 --- !u!1 &3789913684568361057
 GameObject:
   m_ObjectHideFlags: 0

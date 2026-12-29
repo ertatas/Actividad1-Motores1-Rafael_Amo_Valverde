@@ -183,4 +183,4 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: b67823750129e5240bd43353bd76893a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Bala
-  lifeTime: 2
+  lifeTime: 0.4
