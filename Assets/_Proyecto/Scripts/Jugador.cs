@@ -10,6 +10,15 @@ public class Jugador : MonoBehaviour
     [SerializeField] private float jumpSpeed = 6f;         // velocidad con la que despega
     [SerializeField] private float gravity = -9.8f;        // m/s², negativa = hacia abajo
 
+    // NUEVO. Salto variable: si sueltas el salto mientras sube, la subida se corta.
+    // 0.5 = se queda con la mitad de la velocidad de subida que llevaba.
+    [SerializeField] private float jumpCutMultiplier = 0.5f;
+
+    [Header("Empujón al recibir daño")]                     // NUEVO
+    [SerializeField] private float knockbackSpeed = 5f;    // velocidad hacia atrás
+    [SerializeField] private float knockbackUp = 4f;       // velocidad hacia arriba (un saltito)
+    [SerializeField] private float knockbackMinTime = 0.1f;     // NUEVO: tiempo mínimo (luego dura hasta tocar suelo)
+
     [Header("Dibujo")]
     [SerializeField] private Transform visuals;            // arrastrar aquí el hijo Visuals
 
@@ -26,7 +35,12 @@ public class Jugador : MonoBehaviour
     private Vector2 rawMovement;             // lo que se pulsa: x = -1 (A), 0 (nada), 1 (D)
     private float verticalSpeed;             // velocidad de subida (+) o de bajada (-)
     private bool mustJump;                   // true = se ha pulsado saltar y está pendiente
-    private PlataformaMovil currentPlatform; // NUEVO: la plataforma móvil que pisa (o null)
+    private bool mustCutJump;                // NUEVO: true = se ha soltado saltar y está pendiente
+    private bool mustKnockback;              // NUEVO: true = le acaban de golpear y está pendiente
+    private bool isKnockedBack;              // NUEVO: true = está saliendo despedido (las teclas no mandan)
+    private float knockbackTimer;            // NUEVO: tiempo mínimo de empujón que queda
+    private float knockbackDirection;        // NUEVO: +1 = empujado a la derecha, -1 = a la izquierda
+    private PlataformaMovil currentPlatform; // la plataforma móvil que pisa (o null)
 
     // AWAKE: una sola vez, al nacer el objeto. Se usa para coger los componentes.
     private void Awake()
@@ -46,10 +60,12 @@ public class Jugador : MonoBehaviour
         move.action.performed += OnMove;     // cambia el valor
         move.action.canceled += OnMove;      // se suelta: el valor vuelve a 0
 
-        jump.action.started += OnJump;       // solo interesa el momento de pulsar
+        jump.action.started += OnJump;            // el momento de pulsar
+        jump.action.canceled += OnJumpReleased;   // NUEVO: el momento de soltar
 
-        // Me apunto al aviso "se acabó la vida". Con UnityEvent se usa AddListener, no +=.
+        // Me apunto a los avisos de Life. Con UnityEvent se usa AddListener, no +=.
         life.onLifeDepleted.AddListener(OnPlayerDeath);
+        life.onLifeChanged.AddListener(OnLifeChanged);   // NUEVO
     }
 
     // ONDISABLE: el espejo de OnEnable. Todo lo que se suma allí, se resta aquí.
@@ -60,11 +76,13 @@ public class Jugador : MonoBehaviour
         move.action.canceled -= OnMove;
 
         jump.action.started -= OnJump;
+        jump.action.canceled -= OnJumpReleased;   // NUEVO
 
         move.action.Disable();
         jump.action.Disable();
 
         life.onLifeDepleted.RemoveListener(OnPlayerDeath);
+        life.onLifeChanged.RemoveListener(OnLifeChanged);   // NUEVO
     }
 
     // Unity llama a este método cada vez que cambia la acción. Solo guarda el valor.
@@ -77,6 +95,25 @@ public class Jugador : MonoBehaviour
     private void OnJump(InputAction.CallbackContext context)
     {
         mustJump = true;
+    }
+
+    // NUEVO. Se ha soltado el espacio: también solo lo apuntamos.
+    private void OnJumpReleased(InputAction.CallbackContext context)
+    {
+        mustCutJump = true;
+    }
+
+    // NUEVO. La llama Life en cada cambio de vida (vida de antes, de ahora y total).
+    private void OnLifeChanged(float oldLife, float newLife, float maxLife)
+    {
+        // Solo si ha bajado y sigue vivo (si ha muerto, ya se encarga OnPlayerDeath).
+        if (newLife < oldLife && newLife > 0f)
+        {
+            // Empujado hacia atrás: al contrario de donde mira.
+            // visuals.localScale.x es +1 si mira a la derecha y -1 si mira a la izquierda.
+            knockbackDirection = -visuals.localScale.x;
+            mustKnockback = true;
+        }
     }
 
     // La llama un Checkpoint al atravesarlo: a partir de ahora reaparece ahí.
@@ -100,6 +137,10 @@ public class Jugador : MonoBehaviour
         verticalSpeed = 0f;            // que no reaparezca cayendo a toda velocidad
         rawMovement = Vector2.zero;    // que no reaparezca andando solo
         mustJump = false;
+        mustCutJump = false;           // NUEVO
+        mustKnockback = false;         // NUEVO: que no reaparezca saliendo despedido
+        isKnockedBack = false;         // NUEVO
+        knockbackTimer = 0f;           // NUEVO
 
         gameObject.SetActive(true);    // vuelve (se ejecuta OnEnable otra vez)
         life.Restart();                // vida al máximo
@@ -125,24 +166,63 @@ public class Jugador : MonoBehaviour
         }
         mustJump = false;   // la pulsación se gasta siempre, haya saltado o no
 
-        // 4. Mirar hacia donde camina: damos la vuelta a Visuals con la escala.
-        //    Escala X = -1 es un espejo: el dibujo y el farol pasan al otro lado.
-        //    (No lo giramos 180°: el dibujo quedaría de espaldas a la cámara y la luz no le daría de frente.)
-        if (rawMovement.x > 0f)
+        // 3b. NUEVO. Salto variable: si ha soltado el espacio y todavía sube, corto la subida.
+        //     Toque corto = salto bajito; mantener = salto completo.
+        if (mustCutJump && verticalSpeed > 0f)
         {
-            visuals.localScale = new Vector3(1f, 1f, 1f);    // mira a la derecha
+            verticalSpeed *= jumpCutMultiplier;   // *= significa "multiplícalo por"
         }
-        else if (rawMovement.x < 0f)
-        {
-            visuals.localScale = new Vector3(-1f, 1f, 1f);   // mira a la izquierda
-        }
-        // Si no se pulsa nada (0), no tocamos nada: se queda mirando donde estaba.
+        mustCutJump = false;
 
-        // 5. Juntamos las dos velocidades: la horizontal (A y D) y la vertical.
-        Vector3 velocidad = Vector3.right * (rawMovement.x * horizontalSpeed)
+        // 3c. NUEVO. Empujón: un saltito hacia arriba y empieza la cuenta atrás sin control.
+        //     Va aquí (y no en OnLifeChanged) para que el paso 1 no lo pise poniendo -2.
+        if (mustKnockback)
+        {
+            verticalSpeed = knockbackUp;
+            isKnockedBack = true;
+            knockbackTimer = knockbackMinTime;
+            mustKnockback = false;
+        }
+
+        // 4. Velocidad horizontal: la de las teclas... o la del empujón, si le acaban de golpear.
+        float horizontal = rawMovement.x * horizontalSpeed;
+
+        if (isKnockedBack)
+        {
+            // NUEVO. El empujón se acaba al volver a tocar el suelo, para que caiga en arco.
+            // El tiempo mínimo evita que se acabe en el primer instante, cuando aún está en el suelo.
+            knockbackTimer -= Time.deltaTime;
+            if (knockbackTimer <= 0f && controller.isGrounded)
+            {
+                isKnockedBack = false;
+            }
+        }
+
+        if (isKnockedBack)
+        {
+            horizontal = knockbackDirection * knockbackSpeed;   // NUEVO: mientras dura, las teclas no mandan
+        }
+        else
+        {
+            // 5. Mirar hacia donde camina: damos la vuelta a Visuals con la escala.
+            //    Escala X = -1 es un espejo: el dibujo y el farol pasan al otro lado.
+            //    (Durante el empujón no gira: sale despedido de espaldas, mirando al que le pegó.)
+            if (rawMovement.x > 0f)
+            {
+                visuals.localScale = new Vector3(1f, 1f, 1f);    // mira a la derecha
+            }
+            else if (rawMovement.x < 0f)
+            {
+                visuals.localScale = new Vector3(-1f, 1f, 1f);   // mira a la izquierda
+            }
+            // Si no se pulsa nada (0), no tocamos nada: se queda mirando donde estaba.
+        }
+
+        // 6. Juntamos las dos velocidades: la horizontal y la vertical.
+        Vector3 velocidad = Vector3.right * horizontal
                           + Vector3.up * verticalSpeed;
 
-        // 6. NUEVO. Si estoy encima de una plataforma móvil, me muevo lo mismo que ella.
+        // 7. Si estoy encima de una plataforma móvil, me muevo lo mismo que ella.
         Vector3 platformMove = Vector3.zero;
         if (currentPlatform != null)
         {
@@ -150,11 +230,11 @@ public class Jugador : MonoBehaviour
         }
         currentPlatform = null;   // la olvido: si sigo encima, Move() me la vuelve a dar
 
-        // 7. Move() pide una DISTANCIA: distancia = velocidad * tiempo del frame (+ lo de la plataforma).
+        // 8. Move() pide una DISTANCIA: distancia = velocidad * tiempo del frame (+ lo de la plataforma).
         controller.Move(velocidad * Time.deltaTime + platformMove);
     }
 
-    // NUEVO. Unity la llama DURANTE controller.Move(), por cada cosa con la que choca la cápsula.
+    // Unity la llama DURANTE controller.Move(), por cada cosa con la que choca la cápsula.
     private void OnControllerColliderHit(ControllerColliderHit hit)
     {
         // normal.y > 0.5 = lo que he tocado está DEBAJO de mí (lo piso), no es una pared ni un techo.
